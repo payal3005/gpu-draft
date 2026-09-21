@@ -1,0 +1,443 @@
+import random
+import time
+from typing import Optional
+from risk_engine import RiskEngine, ReliabilityHistory
+from fault_injection import FaultInjector, FaultEvent, EventType, AnomalyResult
+
+class GPU:
+    def __init__(self, gpu_id, memory_capacity=8):  # Default 8GB as specified
+        self.id = gpu_id
+        self.memory_capacity = memory_capacity  # in GB
+        self.current_memory = 0  # in GB
+        self.utilization = 0  # percentage
+        self.temperature = 30  # Celsius
+        self.task_queue = []
+        self.running_tasks = []  # For parallel execution
+        self.crashed = False
+        self.total_latency = 0
+        self.completed_tasks = 0
+        
+        # New features
+        self.warm_up_delay = 2  # time steps for warm-up
+        self.time_steps_active = 0
+        self.is_warmed_up = False
+        self.max_parallel_tasks = 3  # Max tasks can run in parallel
+        self.crash_threshold_temp = 85  # Crash at 85°C
+        self.memory_overload_factor = 1.2  # Crash at 120% memory usage
+        
+        # Advanced features - Step 2
+        self.memory_fragments = []  # List of memory fragments
+        self.preempted_tasks = []  # Tasks that were paused
+        self.crash_cooldown_timer = 0  # Cooldown after crash
+        self.total_preemptions = 0  # Track preemption count
+        self.high_realism_mode = True  # Enable high realism features
+        self.deterministic_physics = False
+        self.total_crash_events = 0
+        
+        # Phase 3: Reliability and Risk Engine integration
+        self.reliability_history = ReliabilityHistory()
+        self.risk_engine = None  # Will be set by environment
+        self.expected_execution_times = {}  # Track expected vs actual execution times
+        
+        # Phase 4: Fault Injection System integration
+        self.fault_injector = None  # Will be set by environment
+        self.fault_events = []  # Track fault events for this GPU
+
+    def enable_deterministic_physics(self):
+        """Make GPU stochastic events deterministic so schedulers can be compared fairly."""
+        self.deterministic_physics = True
+
+    def _rand(self):
+        if self.deterministic_physics:
+            return 0.5
+        return random.random()
+
+    def _randint(self, low, high):
+        if self.deterministic_physics:
+            return (low + high) // 2
+        return random.randint(low, high)
+
+    def _uniform(self, low, high):
+        if self.deterministic_physics:
+            return (low + high) / 2.0
+        return random.uniform(low, high)
+
+    def _enter_crash(self):
+        if not self.crashed:
+            self.total_crash_events += 1
+            self.record_crash_event()  # Phase 3: Record crash in risk engine
+        self.crashed = True
+
+    def assign_task(self, task):
+        if self.crashed:
+            return False
+        
+        # Check crash cooldown
+        if self.crash_cooldown_timer > 0:
+            return False
+        
+        # Phase 4: Check if GPU is quarantined
+        if self.is_quarantined():
+            return False
+        
+        # Memory fragmentation simulation
+        if self.high_realism_mode:
+            available_memory = self.memory_capacity - self.current_memory
+            fragmentation_penalty = len(self.memory_fragments) * 0.1  # 10% penalty per fragment
+            
+            # Fragmentation can cause allocation failure even with enough memory
+            if available_memory >= task.memory_required:
+                if self._rand() < fragmentation_penalty:
+                    # Allocation failed due to fragmentation
+                    self.memory_fragments.append(task.memory_required * 0.3)  # Create fragment
+                    return False
+        
+        # Check memory capacity - only crash if exceeding overload factor
+        if self.current_memory + task.memory_required > self.memory_capacity * self.memory_overload_factor:
+            self._enter_crash()
+            return False
+            
+        self.task_queue.append(task)
+        self.current_memory = max(0.0, min(self.memory_capacity, self.current_memory + task.memory_required))
+
+        # Memory fragmentation - create fragments when tasks complete
+        if self.high_realism_mode and self._rand() < 0.3:  # 30% chance
+            fragment_size = task.memory_required * self._uniform(0.1, 0.4)
+            self.memory_fragments.append(fragment_size)
+
+        # increase utilization based on current load
+        load_factor = len(self.task_queue) / 10.0
+        self.utilization = min(100, self.utilization + self._randint(5, 12) + int(load_factor * 10))
+
+        # increase temperature more with load
+        temp_increase = self._randint(1, 4) + len(self.task_queue) // 2
+        self.temperature += temp_increase
+
+        # latency increases with queue size and fragmentation
+        fragmentation_latency = len(self.memory_fragments) * 0.5
+        self.total_latency += len(self.task_queue) * (1 + len(self.running_tasks) * 0.5 + fragmentation_latency)
+        
+        return True
+
+    def process_tasks(self):
+        # Check crash cooldown
+        if self.crashed:
+            self.crash_cooldown_timer -= 1
+            if self.crash_cooldown_timer <= 0:
+                # Reset from crash with high realism boost
+                self.temperature = max(30, self.temperature - 20)  # Big cooldown
+                self.crashed = False
+                self.current_memory = max(0.0, min(self.memory_capacity, self.current_memory))
+                self.memory_fragments = []  # Defragmentation
+                self.record_recovery_event()  # Phase 3: Record recovery
+                # Resume preempted tasks
+                if self.high_realism_mode and self.preempted_tasks:
+                    resume_count = min(2, len(self.preempted_tasks))  # Resume up to 2 tasks
+                    for _ in range(resume_count):
+                        task = self.preempted_tasks.pop(0)
+                        self.task_queue.append(task)
+            return
+            
+        # Handle warm-up delay
+        self.time_steps_active += 1
+        if not self.is_warmed_up and self.time_steps_active >= self.warm_up_delay:
+            self.is_warmed_up = True
+        elif not self.is_warmed_up:
+            # Reduced processing during warm-up
+            return
+            
+        # Check crash conditions
+        if self.temperature >= self.crash_threshold_temp:
+            self._enter_crash()
+            self.crash_cooldown_timer = 5  # 5 step cooldown
+            # Preempt running tasks
+            if self.high_realism_mode:
+                for task in self.running_tasks:
+                    task.preempted = True
+                    self.preempted_tasks.append(task)
+                self.running_tasks = []
+            return
+            
+        # Task preemption logic (high realism)
+        if self.high_realism_mode and len(self.running_tasks) > 0:
+            # Preempt tasks under high load or temperature
+            if self.temperature > 75 or len(self.running_tasks) == self.max_parallel_tasks:
+                if self._rand() < 0.2:  # 20% chance of preemption
+                    task_to_preempt = self.running_tasks[0] if self.deterministic_physics else random.choice(self.running_tasks)
+                    self.running_tasks.remove(task_to_preempt)
+                    task_to_preempt.preempted = True
+                    self.preempted_tasks.append(task_to_preempt)
+                    self.total_preemptions += 1
+                    self.record_preemption_event()  # Phase 3: Record preemption
+                    # Immediate cooldown from preemption
+                    self.temperature = max(30, self.temperature - 5)
+            
+        # Multi-task parallel execution
+        available_slots = self.max_parallel_tasks - len(self.running_tasks)
+        tasks_to_start = min(available_slots, len(self.task_queue))
+        
+        # Start tasks in parallel
+        for _ in range(tasks_to_start):
+            if self.task_queue:
+                task = self.task_queue.pop(0)
+                task.execution_progress = 0
+                self.running_tasks.append(task)
+        
+        # Process running tasks
+        completed_tasks = []
+        for task in self.running_tasks:
+            task.execution_progress += 1
+            if task.execution_progress >= task.execution_time:
+                completed_tasks.append(task)
+                
+        # Remove completed tasks
+        for task in completed_tasks:
+            self.running_tasks.remove(task)
+            self.current_memory = max(0.0, min(self.memory_capacity, self.current_memory - task.memory_required))
+            self.completed_tasks += 1
+
+            # Memory fragmentation cleanup
+            if self.high_realism_mode and self.memory_fragments:
+                # Clean some fragments when tasks complete
+                if self._rand() < 0.4:  # 40% chance
+                    self.memory_fragments.pop(0)
+
+            # decrease utilization
+            self.utilization = max(0, self.utilization - self._randint(4, 8))
+
+            # cool down
+            self.temperature = max(30, self.temperature - self._randint(2, 5))
+            
+        # Natural temperature increase with running tasks
+        if self.running_tasks:
+            self.temperature += len(self.running_tasks) * 0.5
+
+    def get_queue_length(self):
+        return len(self.task_queue)
+        
+    def get_running_tasks_count(self):
+        return len(self.running_tasks)
+        
+    def get_total_load(self):
+        return len(self.task_queue) + len(self.running_tasks)
+        
+    def get_memory_usage_percentage(self):
+        return max(0.0, min(100.0, (self.current_memory / self.memory_capacity) * 100))
+        
+    def is_available_for_task(self, task_memory):
+        return (not self.crashed and 
+                self.current_memory + task_memory <= self.memory_capacity * self.memory_overload_factor and
+                len(self.running_tasks) < self.max_parallel_tasks)
+                
+    def get_memory_fragments_count(self):
+        """Return number of memory fragments"""
+        return len(self.memory_fragments)
+        
+    def get_preempted_tasks_count(self):
+        """Return number of preempted tasks"""
+        return len(self.preempted_tasks)
+        
+    def get_fragmentation_percentage(self):
+        """Calculate memory fragmentation percentage"""
+        if not self.memory_fragments:
+            return 0.0
+        total_fragmented = sum(self.memory_fragments)
+        return (total_fragmented / self.memory_capacity) * 100
+        
+    def is_in_cooldown(self):
+        """Check if GPU is in crash cooldown"""
+        return self.crashed and self.crash_cooldown_timer > 0
+        
+    def get_cooldown_remaining(self):
+        """Get remaining cooldown steps"""
+        return max(0, self.crash_cooldown_timer)
+        
+    def defragment_memory(self):
+        """Manual memory defragmentation"""
+        if self.memory_fragments:
+            self.memory_fragments = []
+            # Small performance penalty for defragmentation
+            self.temperature += 2
+            return True
+        return False
+        
+    def reset(self):
+        """Reset GPU state for new simulation"""
+        self.current_memory = 0
+        self.utilization = 0
+        self.temperature = 30
+        self.task_queue = []
+        self.running_tasks = []
+        self.crashed = False
+        self.total_latency = 0
+        self.completed_tasks = 0
+        self.time_steps_active = 0
+        self.is_warmed_up = False
+        
+        # Reset advanced features
+        self.memory_fragments = []
+        self.preempted_tasks = []
+        self.crash_cooldown_timer = 0
+        self.total_preemptions = 0
+        self.total_crash_events = 0
+        
+        # Reset reliability history
+        self.reliability_history = ReliabilityHistory()
+        self.expected_execution_times = {}
+        
+        # Reset risk engine state if available
+        if self.risk_engine:
+            self.risk_engine.reset_gpu(self.id)
+    
+    # ============================
+    # Phase 3: Risk Engine Methods
+    # ============================
+    
+    def set_risk_engine(self, risk_engine: RiskEngine):
+        """Set the risk engine for this GPU"""
+        self.risk_engine = risk_engine
+        self.risk_engine.initialize_gpu(self.id, self.memory_capacity, self.reliability_history)
+    
+    def get_risk_state(self):
+        """Get current risk state from risk engine"""
+        if self.risk_engine is None:
+            return None
+        return self.risk_engine.get_risk_state(self.id)
+    
+    def update_risk(self):
+        """Update risk score based on current GPU state"""
+        if self.risk_engine is None:
+            return None
+        
+        # Calculate risk components
+        components = self.risk_engine.calculate_risk_score(self)
+        
+        # Compute complete risk score with GPU's reliability history
+        risk_state = self.risk_engine.compute_risk_score(
+            self.id, self, components, self.reliability_history
+        )
+        
+        # Update GPU's reliability history from risk state
+        self.reliability_history = risk_state.reliability_history
+        
+        return risk_state
+    
+    def track_task_execution(self, task_id: str, expected_time: float):
+        """Track expected execution time for a task"""
+        self.expected_execution_times[task_id] = expected_time
+    
+    def record_task_completion(self, task_id: str, actual_time: float, success: bool):
+        """Record task completion and update reliability history"""
+        if self.risk_engine is None:
+            return
+        
+        expected_time = self.expected_execution_times.get(task_id, actual_time)
+        
+        # Update risk engine with task completion
+        self.risk_engine.update_task_completion(
+            self.id, expected_time, actual_time, success
+        )
+        
+        # Clean up tracking
+        if task_id in self.expected_execution_times:
+            del self.expected_execution_times[task_id]
+    
+    def record_crash_event(self):
+        """Record a crash event"""
+        if self.risk_engine:
+            self.risk_engine.record_crash(self.id)
+    
+    def record_recovery_event(self):
+        """Record a recovery event"""
+        if self.risk_engine:
+            self.risk_engine.record_recovery(self.id)
+    
+    def record_preemption_event(self):
+        """Record a preemption event"""
+        if self.risk_engine:
+            self.risk_engine.record_preemption(self.id)
+    
+    def record_anomaly_event(self):
+        """Record an anomaly detection event"""
+        if self.risk_engine:
+            self.risk_engine.record_anomaly(self.id)
+    
+    def check_quarantine_recovery(self) -> bool:
+        """Check if GPU can recover from quarantine"""
+        if self.risk_engine is None:
+            return False
+        return self.risk_engine.check_quarantine_recovery(self.id)
+    
+    def get_effective_capacity(self) -> float:
+        """Get reliability-adjusted effective capacity"""
+        risk_state = self.get_risk_state()
+        if risk_state is None:
+            return self.memory_capacity - self.current_memory
+        return risk_state.effective_capacity
+    
+    def is_quarantined(self) -> bool:
+        """Check if GPU is quarantined"""
+        risk_state = self.get_risk_state()
+        if risk_state is None:
+            return False
+        return risk_state.is_quarantined
+    
+    # ============================
+    # Phase 4: Fault Injection Methods
+    # ============================
+    
+    def set_fault_injector(self, fault_injector: FaultInjector):
+        """Set the fault injector for this GPU"""
+        self.fault_injector = fault_injector
+    
+    def inject_fault(self, task_id: Optional[str] = None, severity=None) -> AnomalyResult:
+        """
+        Inject a fault/anomaly on this GPU
+        
+        Args:
+            task_id: Task identifier (if applicable)
+            severity: Specific severity to use (None for random)
+            
+        Returns:
+            AnomalyResult with details of what occurred
+        """
+        if self.fault_injector is None:
+            return AnomalyResult(occurred=False)
+        
+        result = self.fault_injector.inject_anomaly(self.id, task_id, severity)
+        
+        if result.occurred:
+            # Record the event locally
+            self.fault_events.append(result)
+            
+            # Update GPU's reliability history
+            self.reliability_history.anomalies_detected += 1
+            self.reliability_history.total_tasks += 1
+            
+            # Update risk engine
+            if self.risk_engine:
+                self.risk_engine.record_anomaly(self.id)
+                
+                # If task failed, record failure in GPU's reliability history
+                if result.task_failed:
+                    self.reliability_history.failed_tasks += 1
+                
+                # If GPU crashed, record crash
+                if result.gpu_crashed:
+                    self.risk_engine.record_crash(self.id)
+                    self._enter_crash()
+            
+            # Apply effects
+            if result.gpu_crashed:
+                self.crashed = True
+                self.crash_cooldown_timer = 5
+        
+        return result
+    
+    def get_fault_events(self, limit: int = 50) -> list:
+        """Get recent fault events for this GPU"""
+        return self.fault_events[-limit:]
+    
+    def clear_fault_events(self):
+        """Clear fault event history for this GPU"""
+        self.fault_events = []
