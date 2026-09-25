@@ -269,7 +269,7 @@ def main():
     print_workload_table(workloads)
 
     distribution = Counter(
-        item["task"].profile_name
+        item["task"].profile_name.upper()
         for item in workloads
     )
 
@@ -332,6 +332,15 @@ def main():
 
         env.step()
 
+        # Count tasks that actually STARTED during this GPU processing cycle.
+        # This captures short workloads that may start and finish within
+        # the same env.step() call.
+        started_now = sum(
+            getattr(gpu, "last_started_tasks", 0)
+            for gpu in env.gpus
+        )
+
+        # This is the number still running after the step.
         running_now = sum(
             len(gpu.running_tasks)
             for gpu in env.gpus
@@ -342,20 +351,23 @@ def main():
             for gpu in env.gpus
         )
 
+        # Peak parallelism is based on actual simultaneous task starts,
+        # not only tasks that remain in running_tasks after the step.
         peak_parallel = max(
             peak_parallel,
-            running_now
+            started_now
         )
 
-        # Print useful timeline information.
-        # Don't print all 500 possible steps.
+        # Print useful execution information.
         if (
             step <= 10
+            or started_now > 0
             or running_now != 0
             or completed_now != completed_previous
         ):
             print(
                 f"\nStep {step:3d} | "
+                f"Started={started_now:2d} | "
                 f"Running={running_now:2d} | "
                 f"Completed={completed_now:2d}"
             )
@@ -405,6 +417,7 @@ def main():
     print(f"Assigned        : {assigned}")
     print(f"Completed       : {completed}")
     print(f"Peak parallel   : {peak_parallel}")
+    print(f"Parallel capacity: {len(env.gpus) * max(gpu.max_parallel_tasks for gpu in env.gpus)}")
     print(f"Preemptions     : {preemptions}")
     print(f"Simulation steps: {step}")
 

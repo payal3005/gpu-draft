@@ -22,6 +22,7 @@ class GPU:
         self.time_steps_active = 0
         self.is_warmed_up = False
         self.max_parallel_tasks = 3  # Max tasks can run in parallel
+        self.last_started_tasks = 0
         self.crash_threshold_temp = 85  # Crash at 85°C
         self.memory_overload_factor = 1.2  # Crash at 120% memory usage
         
@@ -188,6 +189,7 @@ class GPU:
         # Multi-task parallel execution
         available_slots = self.max_parallel_tasks - len(self.running_tasks)
         tasks_to_start = min(available_slots, len(self.task_queue))
+        self.last_started_tasks = tasks_to_start
         
         # Start tasks in parallel
         for _ in range(tasks_to_start):
