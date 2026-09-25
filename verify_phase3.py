@@ -202,8 +202,13 @@ def test_baseline_output():
     if output_ok:
         print(f"\nSample Output:")
         print(f"  Tasks completed: {metrics['completed']}")
-        print(f"  Task distribution: LLM={metrics['llm_tasks_generated']}, "
-              f"Image={metrics['image_tasks_generated']}, Video={metrics['video_tasks_generated']}")
+        print(
+            f"  Task distribution: "
+            f"Light={metrics['light_tasks_generated']}, "
+            f"Medium={metrics['medium_tasks_generated']}, "
+            f"Heavy={metrics['heavy_tasks_generated']}, "
+            f"Extreme={metrics['extreme_tasks_generated']}"
+        )
         print(f"  Traffic pattern: {metrics['current_traffic_pattern']}")
         print(f"  FCFS assignment rate: {metrics['fcfs_assignment_rate']:.2%}")
         print(f"  Round Robin assignment rate: {metrics['round_robin_assignment_rate']:.2%}")

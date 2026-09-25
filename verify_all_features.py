@@ -61,38 +61,45 @@ def test_phase2_step2_features():
     return step2_ok
 
 def test_phase2_step3_features():
-    """Test Phase 2 Step 3: Task Generator"""
+    """Test Phase 2 Step 3: Video Task Generator"""
     print("\n=== TESTING PHASE 2 STEP 3: TASK GENERATOR ===")
-    print("Verifying: LLM, Image, Video task types with proper characteristics")
+    print("Verifying: Light, Medium, Heavy, Extreme video workload profiles")
     print("-" * 60)
-    
+
     env = GPUEnvironment(scheduler="least_loaded")
     env.set_traffic_pattern("mixed", duration=15)
-    
+
     # Run simulation
     for step in range(15):
         env.step()
-    
+
     metrics = env.get_metrics()
     workload_stats = metrics['workload_stats']
-    
-    # Verify Step 3 features
+
+    # Verify current workload profiles
     step3_ok = True
-    step3_ok &= 'llm_tasks_generated' in metrics  # LLM tasks
-    step3_ok &= 'image_tasks_generated' in metrics  # Image tasks
-    step3_ok &= 'video_tasks_generated' in metrics  # Video tasks
-    step3_ok &= workload_stats['total_generated'] > 0  # Tasks generated
-    
-    print(f"LLM tasks generated: {metrics['llm_tasks_generated']}")
-    print(f"Image tasks generated: {metrics['image_tasks_generated']}")
-    print(f"Video tasks generated: {metrics['video_tasks_generated']}")
+    step3_ok &= 'light_tasks_generated' in metrics
+    step3_ok &= 'medium_tasks_generated' in metrics
+    step3_ok &= 'heavy_tasks_generated' in metrics
+    step3_ok &= 'extreme_tasks_generated' in metrics
+    step3_ok &= workload_stats['total_generated'] > 0
+
+    print(f"Light tasks generated: {metrics['light_tasks_generated']}")
+    print(f"Medium tasks generated: {metrics['medium_tasks_generated']}")
+    print(f"Heavy tasks generated: {metrics['heavy_tasks_generated']}")
+    print(f"Extreme tasks generated: {metrics['extreme_tasks_generated']}")
     print(f"Total tasks generated: {workload_stats['total_generated']}")
-    
-    # Verify task characteristics
-    print(f"Task distribution: LLM={workload_stats['percentages'].get('LLM', 0):.1f}%, "
-          f"Image={workload_stats['percentages'].get('Image', 0):.1f}%, "
-          f"Video={workload_stats['percentages'].get('Video', 0):.1f}%")
-    
+
+    # Verify task distribution
+    percentages = workload_stats.get('percentages', {})
+    print(
+        f"Task distribution: "
+        f"Light={percentages.get('Light', 0):.1f}%, "
+        f"Medium={percentages.get('Medium', 0):.1f}%, "
+        f"Heavy={percentages.get('Heavy', 0):.1f}%, "
+        f"Extreme={percentages.get('Extreme', 0):.1f}%"
+    )
+
     print(f"Phase 2 Step 3 Status: {'PASS' if step3_ok else 'FAIL'}")
     return step3_ok
 

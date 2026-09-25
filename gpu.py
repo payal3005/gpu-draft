@@ -163,12 +163,25 @@ class GPU:
             # Preempt tasks under high load or temperature
             if self.temperature > 75 or len(self.running_tasks) == self.max_parallel_tasks:
                 if self._rand() < 0.2:  # 20% chance of preemption
-                    task_to_preempt = self.running_tasks[0] if self.deterministic_physics else random.choice(self.running_tasks)
+                    task_to_preempt = (
+                        self.running_tasks[0]
+                        if self.deterministic_physics
+                        else random.choice(self.running_tasks)
+                    )
+
                     self.running_tasks.remove(task_to_preempt)
+
+                    # Preserve execution progress so the task can resume later.
                     task_to_preempt.preempted = True
                     self.preempted_tasks.append(task_to_preempt)
+
+                    # Re-queue the preempted task instead of allowing it to
+                    # disappear from the execution lifecycle.
+                    self.task_queue.append(task_to_preempt)
+
                     self.total_preemptions += 1
                     self.record_preemption_event()  # Phase 3: Record preemption
+
                     # Immediate cooldown from preemption
                     self.temperature = max(30, self.temperature - 5)
             
@@ -180,7 +193,17 @@ class GPU:
         for _ in range(tasks_to_start):
             if self.task_queue:
                 task = self.task_queue.pop(0)
-                task.execution_progress = 0
+
+                # Reset progress only for a new task.
+                # Preempted tasks resume from their existing progress.
+                if not task.preempted:
+                    task.execution_progress = 0
+
+                task.preempted = False
+
+                if task in self.preempted_tasks:
+                    self.preempted_tasks.remove(task)
+
                 self.running_tasks.append(task)
         
         # Process running tasks
